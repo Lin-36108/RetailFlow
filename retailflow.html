@@ -15,6 +15,11 @@
     {% if hint %}<small>{{ hint }}</small>{% endif %}
   </label>
 {% endmacro %}
+{% macro orders_table(items, empty) %}
+  {% if items %}<div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Customer</th><th>Time (UTC)</th><th class="num">Total</th></tr></thead><tbody>
+  {% for sale in items %}<tr><td><a href="{{ url_for('order',ident=sale.order_id) }}">#{{ sale.order_id }}</a></td><td>{{ sale.customer_name }}</td><td>{{ sale.order_date }}</td><td class="num">{{ sale.total_amount|money }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="empty">{{ empty }}</p>{% endif %}
+{% endmacro %}
 {% set titles = {'home':'Overview','products':'Inventory','product':'Product','customers':'Customers','customer':'Customer','orders':'Orders','order':'Receipt','checkout':'Checkout','access':'Store access'} %}
 <!doctype html>
 <html lang="en">
@@ -29,7 +34,7 @@
   {% if session.get('user') %}
     {% set nav = {'product':'products','customer':'customers','order':'orders'}.get(view,view) %}
     <nav aria-label="Store navigation">
-    {% for endpoint,label in [('home','Overview'),('products','Inventory'),('customers','Customers'),('checkout','Checkout')] %}
+    {% for endpoint,label in [('home','Overview'),('products','Inventory'),('customers','Customers'),('checkout','Checkout'),('orders','Orders')] %}
       <a href="{{ url_for(endpoint) }}" {% if nav==endpoint %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
     </nav>
@@ -53,16 +58,21 @@
 {% elif view=='home' %}
   {{ heading('Store overview','New sale',url_for('checkout')) }}
   <section class="metrics" aria-label="Store metrics">
-    {% for label,value in [("Products",inventory.products),("Low stock",inventory.low)] %}
+    {% for label,value in [("Today's sales",today.sales|money),("Orders today",today.orders),("Products",inventory.products),("Low stock",inventory.low)] %}
       <div class="metric"><span>{{ label }}</span><strong>{{ value }}</strong></div>
     {% endfor %}
   </section>
+  <div class="split">
+    <section class="panel"><div class="tool"><h2>Recent orders</h2><a href="{{ url_for('orders') }}">View orders</a></div>
+      {{ orders_table(recent,'Your completed sales will appear here.') }}
+    </section>
     <section class="panel"><div class="tool"><h2>Low stock</h2><a href="{{ url_for('products') }}">Inventory</a></div>
       {% if low %}<table><thead><tr><th>Product</th><th class="num">On hand</th></tr></thead><tbody>
         {% for p in low %}<tr><td><a href="{{ url_for('product',ident=p.product_id) }}">{{ p.name }}</a></td><td class="num">{{ p.stock }}</td></tr>{% endfor %}
       </tbody></table>{% elif inventory.products %}<p class="empty">All products have more than five units on hand.</p>
       {% else %}<p class="empty"><a href="{{ url_for('product') }}">Add your first product</a> to start tracking stock.</p>{% endif %}
     </section>
+  </div>
 
 {% elif view=='products' %}
   {{ heading('Inventory','Add product',url_for('product')) }}
@@ -103,6 +113,7 @@
     {{ input('email','Email',data.get('email',''),'email') }}
     {{ input('phone','Phone',data.get('phone',''),'tel') }}
   </div><div class="actions"><button>Save customer</button><a href="{{ url_for('customers') }}">Cancel</a></div></form>
+  {% if item %}<section class="panel"><h2>Purchase history</h2>{{ orders_table(history,'No purchases recorded.') }}</section>{% endif %}
 
 {% elif view=='checkout' %}
   {{ heading('Checkout') }}
@@ -131,6 +142,12 @@
     updateTotal();
   </script>
   {% else %}<p class="empty">There are no units available to sell. <a href="{{ url_for('products') }}">Open inventory</a> to add stock.</p>{% endif %}
+  </section>
+
+{% elif view=='orders' %}
+  {{ heading('Orders','New sale',url_for('checkout')) }}
+  <section class="panel">{{ search('Find a receipt number or customer',query) }}
+    {{ orders_table(orders,'No matching orders.' if query else 'Complete your first sale to create a receipt.') }}
   </section>
 
 {% elif view=='order' %}

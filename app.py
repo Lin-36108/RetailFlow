@@ -176,9 +176,12 @@ def create_app(database=None):
 
     @app.get("/")
     def home():
+        today = one("""SELECT COUNT(*) AS orders, COALESCE(SUM(total_amount),0) AS sales
+                       FROM orders WHERE date(order_date,'localtime')=date('now','localtime')""")
         inventory = one("SELECT COUNT(*) AS products, COUNT(CASE WHEN stock<=5 THEN 1 END) AS low FROM products")
+        recent = rows(ORDER_LIST + " ORDER BY o.order_id DESC LIMIT 5")
         low = rows("SELECT * FROM products WHERE stock<=5 ORDER BY stock,name LIMIT 6")
-        return page("home", inventory=inventory, low=low)
+        return page("home", today=today, inventory=inventory, recent=recent, low=low)
 
     @app.get("/products")
     def products():
@@ -250,7 +253,8 @@ def create_app(database=None):
                 flash("This email belongs to another customer.", "error")
             except InputError as error:
                 flash(str(error), "error")
-        return page("customer", item=item)
+        history = rows(ORDER_LIST + " WHERE o.customer_id=? ORDER BY o.order_id DESC", (ident,)) if item else []
+        return page("customer", item=item, history=history)
 
     @app.route("/checkout", methods=["GET", "POST"])
     def checkout():
@@ -274,6 +278,14 @@ def create_app(database=None):
         people = rows("SELECT * FROM customers ORDER BY name,customer_id")
         return page("checkout", products=catalog, customers=people, ticket=ticket,
                     quantities=quantities, chosen=chosen)
+
+    @app.get("/orders")
+    def orders():
+        query = request.args.get("q", "").strip()
+        history = rows(ORDER_LIST + """ WHERE CAST(o.order_id AS TEXT)=?
+                    OR instr(lower(COALESCE(c.name,'Walk-in')),lower(?))>0 ORDER BY o.order_id DESC""",
+                       (query.lstrip("#"), query))
+        return page("orders", orders=history, query=query)
 
     @app.get("/orders/<int:ident>")
     def order(ident):

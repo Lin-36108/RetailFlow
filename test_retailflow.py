@@ -84,6 +84,9 @@ class StoreTest(unittest.TestCase):
         self.assertIn(b"Coffee", receipt.data)
         self.assertNotIn(b"Renamed", receipt.data)
         self.assertIn(b"2.35", receipt.data)
+        for path in ["/", "/orders?q=%231", "/orders?q=aster", "/customers/1"]:
+            self.assertIn(b"/orders/1", self.web.get(path).data)
+        self.assertIn(b"No matching orders", self.web.get("/orders?q=missing").data)
 
     def test_customer_edit_and_duplicate_email(self):
         self.post("/customers/new", name="Aster", email="a@example.test")

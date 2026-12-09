@@ -1,0 +1,104 @@
+{{ heading('Checkout') }}
+<section class="panel">
+  <form id="cart" method="post">{{ csrf() }}
+    <input type="hidden" name="ticket" value="{{ ticket }}"><input type="hidden" name="cart" id="cart-data">
+    <div class="fields"><label>{{ tr('Customer') }}<select name="customer"><option value="">{{ tr('Walk-in') }}</option>
+    {% for c in customers %}<option value="{{ c.customer_id }}" {% if chosen==c.customer_id|string %}selected{% endif %}>{{ c.name }} · #{{ c.customer_id }}</option>{% endfor %}
+    </select></label>
+    <label>{{ tr('Find a product or category') }}<input id="product-search" type="search" autocomplete="off" placeholder="{{ tr('Name, category or product ID') }}"></label></div>
+    <div id="matches" aria-live="polite"></div>
+    <div class="tool"><h2>{{ tr('Sale items') }}</h2><button type="button" class="secondary" id="custom-add">+ {{ tr('Custom item') }}</button></div>
+    <p id="empty-cart" class="empty">{{ tr('Search for a product or add a custom item.') }}</p>
+    <div id="sale-lines"></div>
+    <label>{{ tr('Order note (optional)') }}<textarea name="note" maxlength="1000" rows="2">{{ note }}</textarea></label>
+    <div class="receipt-total"><span>{{ tr('Cart total') }} <strong id="cart-total" aria-live="polite">0.00</strong></span><button id="complete-sale">{{ tr('Complete sale') }}</button></div>
+  </form>
+</section>
+<template id="sale-line"><div class="sale-line">
+  <label>{{ tr('Product name') }}<input data-field="name" maxlength="120" required></label>
+  <label>{{ tr('Unit price') }}<input data-field="price" type="number" step="0.01" min="0" max="9999999"></label>
+  <label>{{ tr('Quantity') }}<input data-field="qty" type="number" step="1" min="1" max="999999999" required></label>
+  <button type="button" class="secondary" data-remove>{{ tr('Remove') }}</button>
+</div></template>
+<script>
+(() => {
+  const form = document.querySelector('#cart');
+  const container = document.querySelector('#sale-lines');
+  const search = document.querySelector('#product-search');
+  const matches = document.querySelector('#matches');
+  const lines = {{ cart|tojson }};
+  const format = new Intl.NumberFormat(document.documentElement.lang, {minimumFractionDigits:2, maximumFractionDigits:2});
+  const text = {
+    add: {{ tr('Add')|tojson }}, stock: {{ tr('On hand')|tojson }},
+    none: {{ tr('No matching products.')|tojson }}, failed: {{ tr('Search failed. Please try again.')|tojson }}
+  };
+  function sync() {
+    document.querySelector('#cart-data').value = JSON.stringify(lines);
+    document.querySelector('#empty-cart').hidden = lines.length > 0;
+    document.querySelector('#complete-sale').disabled = !lines.length;
+    const cents = lines.reduce((sum, item) => {
+      const price = item.price === '' || item.price == null ? item.base : item.price;
+      return sum + Math.round(100 * Number(price || 0)) * Number(item.qty || 0);
+    }, 0);
+    document.querySelector('#cart-total').textContent = format.format(cents / 100);
+  }
+  function display() {
+    container.replaceChildren();
+    for (const item of lines) {
+      const row = document.querySelector('#sale-line').content.firstElementChild.cloneNode(true);
+      for (const input of row.querySelectorAll('[data-field]')) {
+        const field = input.dataset.field;
+        input.value = item[field] ?? '';
+        if (field === 'name' && item.id) input.readOnly = true;
+        if (field === 'price') {
+          input.required = !item.id;
+          if (item.id) input.placeholder = Number(item.base || 0).toFixed(2);
+        }
+        input.addEventListener('input', () => { item[field] = input.value; sync(); });
+      }
+      row.querySelector('[data-remove]').onclick = () => { lines.splice(lines.indexOf(item), 1); display(); };
+      container.append(row);
+    }
+    sync();
+  }
+  document.querySelector('#custom-add').onclick = () => {
+    lines.push({name:'',price:'',qty:1}); display();
+    container.lastElementChild.querySelector('input').focus();
+  };
+  let version = 0;
+  let timer;
+  search.oninput = () => {
+    const pending = ++version, term = search.value.trim();
+    matches.replaceChildren();
+    clearTimeout(timer);
+    if (!term) return;
+    timer = setTimeout(async () => {
+      try {
+        const url = new URL({{ url_for('search_items')|tojson }}, location.origin);
+        url.searchParams.set('q',term);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error();
+        const products = await response.json();
+        if (version !== pending) return;
+        if (!products.length) matches.textContent = text.none;
+        for (const product of products) {
+          const row = document.createElement('div'), info = document.createElement('span'), add = document.createElement('button');
+          row.className = 'match-row';
+          info.textContent = product.name + ' · ' + format.format(product.price) + ' · ' + text.stock + ' ' + product.stock;
+          add.type = 'button'; add.className = 'secondary'; add.textContent = text.add; add.disabled = product.stock === 0;
+          add.onclick = () => {
+            const existing = lines.find(line => line.id === product.id);
+            if (existing) existing.qty = Number(existing.qty || 0) + 1;
+            else lines.push({id:product.id,name:product.name,base:product.price,price:'',qty:1});
+            ++version; search.value = ''; matches.replaceChildren(); display(); search.focus();
+          };
+          row.append(info,add); matches.append(row);
+        }
+      } catch { if (version === pending) matches.textContent = text.failed; }
+    },150);
+  };
+  search.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
+  form.addEventListener('submit',sync);
+  display();
+})();
+</script>

@@ -1,0 +1,27 @@
+{% macro grants(current) %}<fieldset class="grants"><legend>{{ tr('Permissions') }}</legend>
+{% for key,label in permission_labels.items() %}<label><input type="checkbox" name="permissions" value="{{ key }}" {% if key in current %}checked{% endif %}>{{ tr(label) }}</label>{% endfor %}
+</fieldset>{% endmacro %}
+<section id="staff" class="panel">
+  <h2>{{ tr('Staff and permissions') }}</h2>
+  {% if g.demo_guest %}<p>{{ tr('Create your owner login to enable staff accounts.') }}</p>{% endif %}
+  <form action="{{ url_for('staff_action') }}" method="post">{{ csrf() }}
+    <input type="hidden" name="action" value="{{ 'claim' if g.demo_guest else 'add' }}">
+    <div class="fields">
+      <label>{{ tr('Owner username' if g.demo_guest else 'Staff username') }}<input name="username" maxlength="80" autocomplete="off" required></label>
+      <label>{{ tr('Password') }}<input name="password" type="password" minlength="10" maxlength="256" autocomplete="new-password" required><small>{{ tr('At least 10 characters') }}</small></label>
+    </div>
+    {% if not g.demo_guest %}{{ grants([]) }}{% endif %}
+    <button>{{ tr('Create owner login' if g.demo_guest else 'Add staff member') }}</button>
+  </form>
+  {% for member in staff %}<form class="staff-row" action="{{ url_for('staff_action') }}" method="post">{{ csrf() }}
+    <input type="hidden" name="uid" value="{{ member.user_id }}">
+    <h3>{{ member.username }}</h3>{{ grants(member.permissions.split()) }}
+    <div class="actions"><button name="action" value="update">{{ tr('Save permissions') }}</button>
+      <button class="secondary" name="action" value="delete" data-delete-staff>{{ tr('Delete staff member') }}</button></div>
+  </form>{% endfor %}
+</section>
+<script>
+document.querySelectorAll('[data-delete-staff]').forEach(button => {
+  button.addEventListener('click', e => { if (!window.confirm({{ tr('Delete this staff account?')|tojson }})) e.preventDefault(); });
+});
+</script>

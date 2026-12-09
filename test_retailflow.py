@@ -1,4 +1,5 @@
 """Integration checks using the public Flask routes and isolated SQLite databases."""
+import json
 import re
 import sqlite3
 import tempfile
@@ -96,6 +97,35 @@ class StoreTest(unittest.TestCase):
         self.assertIn(b"New name", self.web.get("/customers?q=123").data)
         self.assertEqual(self.result("SELECT count(*) FROM customers"), [(1,)])
 
+    def test_store_settings_and_optional_contact_details(self):
+        settings = self.post("/settings", store_name="青禾", language="zh").get_data(as_text=True)
+        self.assertIn('lang="zh-CN"', settings)
+        self.assertIn("设置已保存", settings)
+        for route, label in [("/", "门店概览"), ("/products/new", "售价"), ("/checkout", "结账"),
+                             ("/customers/new", "邮箱（选填）"), ("/orders", "订单")]:
+            page = self.web.get(route).get_data(as_text=True)
+            self.assertIn(label, page)
+            self.assertIn("青禾", page)
+        self.assertIn("请填写客户姓名", self.post("/customers/new", name="  ").get_data(as_text=True))
+        for name in ("甲", "乙"):
+            self.assertIn("客户资料已保存", self.post("/customers/new", name=name).get_data(as_text=True))
+        self.assertEqual(self.result("SELECT email,phone FROM customers"), [(None, ""), (None, "")])
+        self.assertIn("请选择", self.post("/settings", store_name="Other", language="de").get_data(as_text=True))
+        another = create_app(self.path).test_client()
+        self.assertIn("青禾", another.get("/access").get_data(as_text=True))
+        self.assertIn("登录", another.get("/access").get_data(as_text=True))
+        self.assertIn(b"Settings saved.", self.post("/settings", store_name="Cedar", language="en").data)
+        self.assertIn(b'lang="en"', self.web.get("/").data)
+
+    def test_price_changes_apply_to_future_sales(self):
+        self.add()
+        self.post("/checkout", ticket=self.ticket(), qty_1="1")
+        self.post("/products/1", name="New blend", category="Tea", price="4.25", cost="1.15")
+        self.post("/checkout", ticket=self.ticket(), qty_1="1")
+        self.assertEqual(self.result("SELECT total_amount FROM orders ORDER BY order_id"), [(2.35,), (4.25,)])
+        self.assertIn(b"Coffee", self.web.get("/orders/1").data)
+        self.assertIn(b"New blend", self.web.get("/orders/2").data)
+
     def test_checkout_rollback(self):
         self.add()
         self.add("Milk", "1.25", "1")
@@ -123,6 +153,70 @@ class StoreTest(unittest.TestCase):
             self.assertEqual(sorted(pool.map(buy, range(2))), [200, 303])
         self.assertEqual(self.result("SELECT stock FROM products"), [(0,)])
         self.assertEqual(self.result("SELECT COUNT(*) FROM orders"), [(1,)])
+
+    def test_search_manual_lines_price_override_and_note(self):
+        self.add("Coffee", "2.35", "3")
+        self.add("Coffee mug", "4.00", "0")
+        self.assertNotIn(b"Coffee mug", self.web.get("/checkout").data)
+        self.assertEqual(self.web.get("/checkout/products").json, [])
+        self.assertEqual(len(self.web.get("/checkout/products?q=coffee").json), 2)
+        cart = [{"name": "Delivery", "price": "1.20", "qty": 1},
+                {"id": 1, "price": "1.75", "qty": 2},
+                {"name": "Wrapping", "price": "0", "qty": 1},
+                {"id": 1, "price": "", "qty": 1}]
+        fields = dict(ticket=self.ticket(), cart=json.dumps(cart), note="Package separately")
+        for _ in range(2):
+            receipt = self.post("/checkout", **fields)
+            self.assertIn(b"7.05", receipt.data)
+            self.assertIn(b"Package separately", receipt.data)
+        self.assertEqual(self.result("SELECT price,stock FROM products WHERE product_id=1"), [(2.35, 0)])
+        self.assertEqual(self.result("SELECT count(*) FROM orders"), [(1,)])
+        self.assertEqual(self.result("SELECT count(*) FROM products"), [(2,)])
+        self.assertEqual(self.result("SELECT count(*) FROM custom_order_items"), [(2,)])
+        manual = [{"name": "Gift box", "price": "3.25", "qty": 1}]
+        self.assertIn(b"Gift box", self.post("/checkout", ticket=self.ticket(), cart=json.dumps(manual)).data)
+        manual.append({"name": "Other", "price": "-1", "qty": 1})
+        self.assertIn(b"valid price", self.post("/checkout", ticket=self.ticket(), cart=json.dumps(manual)).data)
+        self.assertEqual(self.result("SELECT count(*) FROM orders"), [(2,)])
+
+    def test_owner_manages_staff_access_and_revocation(self):
+        self.add()
+        self.post("/checkout", ticket=self.ticket(), qty_1="1")
+        self.post("/settings/staff", action="add", username="cashier", password="cashier-passphrase", permissions="checkout")
+        uid = self.result("SELECT user_id FROM users WHERE username='cashier'")[0][0]
+        cashier = self.app.test_client()
+        token = hidden(cashier.get("/access"), "csrf")
+        cashier.post("/access", data=dict(csrf=token, username="cashier", password="cashier-passphrase"))
+        page = cashier.get("/checkout")
+        token = hidden(page, "csrf")
+        self.assertEqual(cashier.get("/").location, "/checkout")
+        self.assertEqual(cashier.get("/customers").status_code, 403)
+        self.assertEqual(cashier.get("/orders/1").status_code, 403)
+        sale = cashier.post("/checkout", data=dict(csrf=token, ticket=hidden(page, "ticket"), qty_1="1"))
+        self.assertEqual(cashier.get(sale.location).status_code, 200)
+        self.assertNotIn(b'id="staff"', cashier.get("/settings").data)
+        self.assertEqual(cashier.post("/settings/staff", data=dict(csrf=token, action="add")).status_code, 403)
+        self.post("/settings/staff", action="update", uid=uid, permissions="products")
+        self.assertEqual(cashier.get("/checkout/products?q=Coffee").status_code, 403)
+        self.assertEqual(cashier.get("/products").status_code, 200)
+        self.post("/settings/staff", action="delete", uid=uid)
+        self.assertEqual(cashier.get("/products").location, "/access")
+        self.assertEqual(self.web.get(sale.location).status_code, 200)
+        self.assertEqual(self.result("SELECT count(*) FROM staff_access"), [(0,)])
+
+    def test_preview_owner_enrollment_and_appearance(self):
+        demo = create_app(self.path.parent / "preview.db")
+        demo.config.update(LAYOUT_DEMO=True, TESTING=True)
+        guest = demo.test_client()
+        impostor = demo.test_client()
+        impostor.get("/settings")
+        page = guest.get("/settings")
+        self.assertIn(b'name="font"', page.data)
+        self.assertNotIn(b'id="layout-panel"', guest.get("/").data)
+        guest.post("/settings/staff", data=dict(csrf=hidden(page,"csrf"), action="claim", username="owner", password="test-owner-passphrase"))
+        self.assertIn(b'value="add"', guest.get("/settings").data)
+        self.assertEqual(impostor.get("/settings").location, "/access")
+        self.assertEqual(demo.test_client().get("/checkout").location, "/access")
 
     def test_original_database_remains_readable(self):
         with closing(sqlite3.connect(self.path)) as db, db:

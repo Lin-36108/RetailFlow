@@ -1,6 +1,6 @@
 # RetailFlow
 
-RetailFlow is a single-store retail register built with Flask and SQLite. The English-language interface runs in a browser on the store computer.
+RetailFlow is a single-store retail register built with Flask and SQLite. The English and Simplified Chinese interface runs in a browser on the store computer.
 
 ## Run locally
 
@@ -17,10 +17,14 @@ Open **http://127.0.0.1:5050**. On first launch, create the store owner account.
 
 1. Open **Inventory → Add product**. Enter a name, sale price, unit cost and opening stock. Use **Adjust stock** on a product for later deliveries or write-offs.
 2. Optionally add a customer with **Customers → Add customer**. You can also sell to a walk-in.
-3. Open **Checkout**, choose the customer and enter quantities. **Complete sale** records the sale, deducts stock and opens a printable receipt. Collect payment separately.
+3. Open **Checkout** and search for items by name, category or product ID. Add the items to the cart, set quantities and optionally override the price for this sale. Use **Custom item** for a one-off item and add an optional receipt note. **Complete sale** records the sale, deducts stock and opens a printable receipt. Collect payment separately.
 4. Use **Orders** to find receipts by number or customer. Each customer page shows their purchase history. **Overview** shows local-day sales and products with five units or fewer.
 
 Amounts use two decimal places in one store currency. Enter the final selling price for each item. New receipts retain the name and price recorded at checkout. Order timestamps display in UTC.
+
+## Store settings
+
+The owner can change the store name and language, create staff accounts and grant access to checkout, inventory, customers or order history. Staff with checkout access can view their own receipts. Removing an account revokes its access. Appearance settings, including font size, are saved in the current browser.
 
 ## Data and verification
 

@@ -1,0 +1,11 @@
+<section class="layout-panel" id="layout-panel" aria-label="{{ tr('Homepage layout') }}">
+  <h2>{{ tr("Appearance and layout") }}</h2>
+  <div class="layout-fields">
+    <label>{{ tr('Font size') }}<select name="font"><option value="normal">{{ tr('Standard') }}</option><option value="large">{{ tr('Large') }}</option><option value="extra">{{ tr('Extra large') }}</option></select></label>
+    <label>{{ tr("Page color") }}<select name="tone"><option value="sage">{{ tr("Pale sage") }}</option><option value="mint">{{ tr("Pale mint") }}</option><option value="white">{{ tr("Soft white") }}</option></select></label>
+    <label>{{ tr("Panel order") }}<select name="panels"><option value="orders">{{ tr("Orders first") }}</option><option value="stock">{{ tr("Low stock first") }}</option><option value="stack">{{ tr("Stacked") }}</option></select></label>
+    <label>{{ tr("Card spacing") }}<select name="density"><option value="normal">{{ tr("Roomy") }}</option><option value="compact">{{ tr("Compact") }}</option></select></label>
+    <label>{{ tr("Corner radius") }} <output id="radius-label"></output><input type="range" name="radius" min="0" max="28" step="2" value="14"></label>
+  </div>
+  <div class="layout-foot"><small id="layout-status" role="status"></small><button type="button" class="secondary" id="reset-layout">{{ tr("Restore defaults") }}</button></div>
+</section>

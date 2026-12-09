@@ -1,0 +1,34 @@
+<script>
+(() => {
+  const key = 'retailflow.home.layout.v1', root = document.documentElement;
+  const choices = {tone:['sage','mint','white'],panels:['orders','stock','stack'],density:['normal','compact'],font:['normal','large','extra']};
+  let settings;
+  try { settings = JSON.parse(localStorage.getItem(key)) || {}; } catch { settings = {}; }
+  function apply() {
+    for (const [name, values] of Object.entries(choices)) {
+      root.dataset[name] = values.includes(settings[name]) ? settings[name] : values[0];
+    }
+    const n = Number(settings.radius ?? 14);
+    root.style.setProperty('--round', (Number.isFinite(n) ? Math.min(28, Math.max(0,n)) : 14)+'px');
+  }
+  apply();
+  const panel = document.querySelector('#layout-panel');
+  if (!panel) return;
+  const inputs = Array.from(panel.querySelectorAll('[name]'));
+  function updateInputs() {
+    for (const input of inputs) input.value = input.name === 'radius' ? parseInt(root.style.getPropertyValue('--round'),10) : root.dataset[input.name];
+    document.querySelector('#radius-label').value = root.style.getPropertyValue('--round');
+  }
+  function save() {
+    apply(); updateInputs();
+    const status = document.querySelector('#layout-status');
+    try {
+      localStorage.setItem(key, JSON.stringify(settings));
+      status.textContent = {{ tr('Layout saved in this browser.')|tojson }};
+    } catch { status.textContent = {{ tr('Layout applied.')|tojson }}; }
+  }
+  updateInputs();
+  for (const input of inputs) input.addEventListener('input', () => { settings[input.name] = input.value; save(); });
+  document.querySelector('#reset-layout').onclick = () => { settings = {}; save(); };
+})();
+</script>

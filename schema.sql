@@ -72,3 +72,21 @@ CREATE TABLE IF NOT EXISTS sold_names (
 
 CREATE INDEX IF NOT EXISTS order_items_by_order ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS orders_by_customer ON orders(customer_id);
+
+CREATE TABLE IF NOT EXISTS staff_access (
+    user_id INTEGER PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    permissions TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_details (
+    order_id INTEGER PRIMARY KEY REFERENCES orders(order_id),
+    cashier_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS custom_order_items (
+    item_id INTEGER PRIMARY KEY,
+    order_id INTEGER NOT NULL REFERENCES orders(order_id),
+    after_item INTEGER NOT NULL,
+    name TEXT NOT NULL, quantity INTEGER NOT NULL CHECK(quantity>0),
+    unit_price REAL NOT NULL CHECK(unit_price>=0)
+);
+CREATE INDEX IF NOT EXISTS custom_items_by_order ON custom_order_items(order_id);

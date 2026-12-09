@@ -53,3 +53,9 @@ CREATE TABLE IF NOT EXISTS order_items (
     FOREIGN KEY (product_id)
         REFERENCES products(product_id)
 );
+
+-- Additive tables support both new installations and the original schema.
+CREATE TABLE IF NOT EXISTS app_settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);

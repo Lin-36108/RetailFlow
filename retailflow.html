@@ -1,0 +1,161 @@
+{% macro csrf() %}<input type="hidden" name="csrf" value="{{ csrf_token() }}">{% endmacro %}
+{% macro heading(title, action='', href='') %}
+  <div class="heading"><h1>{{ title }}</h1>{% if action %}<a class="button" href="{{ href }}">{{ action }}</a>{% endif %}</div>
+{% endmacro %}
+{% macro search(label, query) %}
+  <form method="get" class="search" role="search">
+    <label><span class="sr">{{ label }}</span><input type="search" name="q" value="{{ query }}" placeholder="{{ label }}"></label>
+    <button class="secondary">Search</button>{% if query %}<a href="{{ request.path }}">Clear</a>{% endif %}
+  </form>
+{% endmacro %}
+{% macro input(name, label, value='', type='text', required=false, step='', min='', max='', hint='') %}
+  <label>{{ label }}<input type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}"
+    {% if required %}required{% endif %} {% if step != '' %}step="{{ step }}"{% endif %}
+    {% if min != '' %}min="{{ min }}"{% endif %} {% if max != '' %}max="{{ max }}"{% endif %}>
+    {% if hint %}<small>{{ hint }}</small>{% endif %}
+  </label>
+{% endmacro %}
+{% macro orders_table(items, empty) %}
+  {% if items %}<div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Customer</th><th>Time (UTC)</th><th class="num">Total</th></tr></thead><tbody>
+  {% for sale in items %}<tr><td><a href="{{ url_for('order',ident=sale.order_id) }}">#{{ sale.order_id }}</a></td><td>{{ sale.customer_name }}</td><td>{{ sale.order_date }}</td><td class="num">{{ sale.total_amount|money }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="empty">{{ empty }}</p>{% endif %}
+{% endmacro %}
+{% set titles = {'home':'Overview','products':'Inventory','product':'Product','customers':'Customers','customer':'Customer','orders':'Orders','order':'Receipt','checkout':'Checkout','access':'Store access'} %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ titles[view] }} · RetailFlow</title>
+  <link rel="stylesheet" href="{{ url_for('stylesheet') }}">
+</head>
+<body>
+<header><div class="bar">
+  <a href="{{ url_for('home') }}" class="brand">RetailFlow</a>
+  {% if session.get('user') %}
+    {% set nav = {'product':'products','customer':'customers','order':'orders'}.get(view,view) %}
+    <nav aria-label="Store navigation">
+    {% for endpoint,label in [('home','Overview'),('products','Inventory'),('customers','Customers'),('checkout','Checkout'),('orders','Orders')] %}
+      <a href="{{ url_for(endpoint) }}" {% if nav==endpoint %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+    </nav>
+    <form method="post" action="{{ url_for('logout') }}">{{ csrf() }}<button class="exit">Sign out</button></form>
+  {% endif %}
+</div></header>
+<main>
+{% for kind,message in get_flashed_messages(with_categories=true) %}<p role="status" class="notice {{ kind }}">{{ message }}</p>{% endfor %}
+
+{% if view=='access' %}
+  <section class="access panel"><h1>{{ 'Set up your store' if setup else 'Sign in' }}</h1>
+    {% if setup %}<p class="muted">Create the owner account for this store.</p>{% endif %}
+    <form method="post">{{ csrf() }}<input type="hidden" name="mode" value="{{ 'setup' if setup else 'login' }}">
+      <label>Username<input name="username" autocomplete="username" maxlength="80" required value="{{ request.form.get('username','') }}"></label>
+      <label>Password<input name="password" type="password" autocomplete="{{ 'new-password' if setup else 'current-password' }}" {% if setup %}minlength="10"{% endif %} maxlength="256" required>
+      {% if setup %}<small>At least 10 characters</small>{% endif %}</label>
+      <button>{{ 'Create account' if setup else 'Sign in' }}</button>
+    </form>
+  </section>
+
+{% elif view=='home' %}
+  {{ heading('Store overview','New sale',url_for('checkout')) }}
+  <section class="metrics" aria-label="Store metrics">
+    {% for label,value in [("Today's sales",today.sales|money),("Orders today",today.orders),("Products",inventory.products),("Low stock",inventory.low)] %}
+      <div class="metric"><span>{{ label }}</span><strong>{{ value }}</strong></div>
+    {% endfor %}
+  </section>
+  <div class="split">
+    <section class="panel"><div class="tool"><h2>Recent orders</h2><a href="{{ url_for('orders') }}">View orders</a></div>
+      {{ orders_table(recent,'Your completed sales will appear here.') }}
+    </section>
+    <section class="panel"><div class="tool"><h2>Low stock</h2><a href="{{ url_for('products') }}">Inventory</a></div>
+      {% if low %}<table><thead><tr><th>Product</th><th class="num">On hand</th></tr></thead><tbody>
+        {% for p in low %}<tr><td><a href="{{ url_for('product',ident=p.product_id) }}">{{ p.name }}</a></td><td class="num">{{ p.stock }}</td></tr>{% endfor %}
+      </tbody></table>{% elif inventory.products %}<p class="empty">All products have more than five units on hand.</p>
+      {% else %}<p class="empty"><a href="{{ url_for('product') }}">Add your first product</a> to start tracking stock.</p>{% endif %}
+    </section>
+  </div>
+
+{% elif view=='products' %}
+  {{ heading('Inventory','Add product',url_for('product')) }}
+  <section class="panel">{{ search('Find a product or category',query) }}
+  {% if products %}<div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th class="num">Cost</th><th class="num">Price</th><th class="num">On hand</th></tr></thead><tbody>
+    {% for p in products %}<tr><td><a href="{{ url_for('product',ident=p.product_id) }}">{{ p.name }}</a></td><td>{{ p.category or '—' }}</td><td class="num">{{ p.cost|money }}</td><td class="num">{{ p.price|money }}</td><td class="num">{{ p.stock }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="empty">{{ 'No matching products.' if query else 'Add a product to open your inventory.' }}</p>{% endif %}
+  </section>
+
+{% elif view=='product' %}
+  {{ heading('Edit product' if item else 'Add product') }}
+  {% set data=request.form if request.method=='POST' and request.form.get('action')!='adjust' else (dict(item) if item else {}) %}
+  <form class="panel" method="post">{{ csrf() }}<div class="fields">
+    {{ input('name','Product name',data.get('name',''),required=true) }}
+    {{ input('category','Category',data.get('category','')) }}
+    {{ input('price','Sale price',data.get('price',''),'number',true,'0.01',0,9999999) }}
+    {{ input('cost','Unit cost',data.get('cost',''),'number',true,'0.01',0,9999999) }}
+    {% if not item %}{{ input('stock','Opening stock',data.get('stock',0),'number',true,1,0,999999999) }}{% endif %}
+  </div><div class="actions"><button>Save product</button><a href="{{ url_for('products') }}">Cancel</a></div></form>
+  {% if item %}<form method="post" class="panel">{{ csrf() }}<input type="hidden" name="action" value="adjust"><h2>Adjust stock</h2>
+    <p>Currently on hand: <strong>{{ item.stock }}</strong></p><div class="fields">
+    {{ input('delta','Quantity change',request.form.get('delta',''),'number',true,1,hint='Use a positive number for deliveries or a negative number for write-offs.') }}
+    </div><button>Apply adjustment</button></form>{% endif %}
+
+{% elif view=='customers' %}
+  {{ heading('Customers','Add customer',url_for('customer')) }}
+  <section class="panel">{{ search('Find a name, email or phone',query) }}
+    {% if customers %}<div class="table-wrap"><table><thead><tr><th>Customer</th><th>Email</th><th>Phone</th><th class="num">Orders</th></tr></thead><tbody>
+      {% for p in customers %}<tr><td><a href="{{ url_for('customer',ident=p.customer_id) }}">{{ p.name }}</a></td><td>{{ p.email or '—' }}</td><td>{{ p.phone or '—' }}</td><td class="num">{{ p.orders }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<p class="empty">{{ 'No matching customers.' if query else 'Add a customer to track their purchases.' }}</p>{% endif %}
+  </section>
+
+{% elif view=='customer' %}
+  {{ heading('Edit customer' if item else 'Add customer') }}
+  {% set data=request.form if request.method=='POST' else (dict(item) if item else {}) %}
+  <form method="post" class="panel">{{ csrf() }}<div class="fields">
+    {{ input('name','Customer name',data.get('name',''),required=true) }}
+    {{ input('email','Email',data.get('email',''),'email') }}
+    {{ input('phone','Phone',data.get('phone',''),'tel') }}
+  </div><div class="actions"><button>Save customer</button><a href="{{ url_for('customers') }}">Cancel</a></div></form>
+  {% if item %}<section class="panel"><h2>Purchase history</h2>{{ orders_table(history,'No purchases recorded.') }}</section>{% endif %}
+
+{% elif view=='checkout' %}
+  {{ heading('Checkout') }}
+  <section class="panel">
+  {% if products %}<form method="post" id="cart">{{ csrf() }}<input type="hidden" name="ticket" value="{{ ticket }}">
+    <div class="fields"><label>Customer<select name="customer"><option value="">Walk-in</option>
+      {% for c in customers %}<option value="{{ c.customer_id }}" {% if chosen==c.customer_id|string %}selected{% endif %}>{{ c.name }} · #{{ c.customer_id }}</option>{% endfor %}
+    </select></label></div>
+    <div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Price</th><th class="num">On hand</th><th class="num">Quantity</th></tr></thead><tbody>
+      {% for p in products %}<tr><td>{{ p.name }}</td><td class="num">{{ p.price|money }}</td><td class="num">{{ p.stock }}</td>
+        <td class="num"><input class="qty" aria-label="Quantity for {{ p.name }}" type="number" min="0" step="1" max="{{ p.stock }}"
+          data-cents="{{ (p.price*100)|round|int }}" name="qty_{{ p.product_id }}" value="{{ quantities.get(p.product_id|string,'') }}" placeholder="0"></td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="receipt-total"><span>Cart total <strong id="cart-total" aria-live="polite">0.00</strong></span><button>Complete sale</button></div>
+    <noscript><p>The receipt will show the final total.</p></noscript>
+  </form>
+  <script>
+    const cart = document.querySelector('#cart');
+    const inputs = Array.from(cart.querySelectorAll('.qty'));
+    const format = new Intl.NumberFormat('en', {minimumFractionDigits:2, maximumFractionDigits:2});
+    function updateTotal() {
+      const cents = inputs.reduce((sum, input) => sum + Number(input.dataset.cents) * (input.valueAsNumber || 0), 0);
+      document.querySelector('#cart-total').textContent = format.format(cents / 100);
+    }
+    cart.addEventListener('input', updateTotal);
+    updateTotal();
+  </script>
+  {% else %}<p class="empty">There are no units available to sell. <a href="{{ url_for('products') }}">Open inventory</a> to add stock.</p>{% endif %}
+  </section>
+
+{% elif view=='orders' %}
+  {{ heading('Orders','New sale',url_for('checkout')) }}
+  <section class="panel">{{ search('Find a receipt number or customer',query) }}
+    {{ orders_table(orders,'No matching orders.' if query else 'Complete your first sale to create a receipt.') }}
+  </section>
+
+{% elif view=='order' %}
+  <div class="heading"><div><h1>Receipt #{{ sale.order_id }}</h1><p class="subline">{{ sale.order_date }} UTC · {{ sale.customer_name }}</p></div>
+    <div class="actions"><button class="secondary" type="button" onclick="window.print()">Print receipt</button><a class="button" href="{{ url_for('checkout') }}">New sale</a></div>
+  </div>
+  <section class="panel"><div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>
+    {% for line in lines %}<tr><td>{{ line.name }}</td><td class="num">{{ line.quantity }}</td><td class="num">{{ line.unit_price|money }}</td><td class="num">{{ (line.unit_price*line.quantity)|money }}</td></tr>{% endfor %}
+  </tbody></table></div><div class="receipt-total"><span>Total</span><strong>{{ sale.total_amount|money }}</strong></div></section>
+{% endif %}
+</main></body></html>

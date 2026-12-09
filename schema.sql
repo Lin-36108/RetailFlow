@@ -53,3 +53,22 @@ CREATE TABLE IF NOT EXISTS order_items (
     FOREIGN KEY (product_id)
         REFERENCES products(product_id)
 );
+
+-- Additive tables support both new installations and the original schema.
+CREATE TABLE IF NOT EXISTS app_settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS checkout_tickets (
+    ticket TEXT PRIMARY KEY,
+    order_id INTEGER UNIQUE NOT NULL REFERENCES orders(order_id)
+);
+
+CREATE TABLE IF NOT EXISTS sold_names (
+    item_id INTEGER PRIMARY KEY REFERENCES order_items(item_id),
+    name TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS order_items_by_order ON order_items(order_id);
+CREATE INDEX IF NOT EXISTS orders_by_customer ON orders(customer_id);

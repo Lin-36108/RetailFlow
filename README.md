@@ -16,5 +16,6 @@ Open **http://127.0.0.1:5050**. On first launch, create the store owner account.
 ## Use the store
 
 1. Open **Inventory → Add product**. Enter the sale price, unit cost and opening stock. Use **Adjust stock** to receive deliveries or record write-offs.
+2. Open **Customers** to add or edit a customer and search by name, email or phone.
 
 Run the tests with `python3 -m unittest -v`. Tests use isolated temporary databases.

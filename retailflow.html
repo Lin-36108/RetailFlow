@@ -29,7 +29,7 @@
   {% if session.get('user') %}
     {% set nav = {'product':'products','customer':'customers','order':'orders'}.get(view,view) %}
     <nav aria-label="Store navigation">
-    {% for endpoint,label in [('home','Overview'),('products','Inventory')] %}
+    {% for endpoint,label in [('home','Overview'),('products','Inventory'),('customers','Customers')] %}
       <a href="{{ url_for(endpoint) }}" {% if nav==endpoint %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
     </nav>
@@ -86,6 +86,23 @@
     <p>Currently on hand: <strong>{{ item.stock }}</strong></p><div class="fields">
     {{ input('delta','Quantity change',request.form.get('delta',''),'number',true,1,hint='Use a positive number for deliveries or a negative number for write-offs.') }}
     </div><button>Apply adjustment</button></form>{% endif %}
+
+{% elif view=='customers' %}
+  {{ heading('Customers','Add customer',url_for('customer')) }}
+  <section class="panel">{{ search('Find a name, email or phone',query) }}
+    {% if customers %}<div class="table-wrap"><table><thead><tr><th>Customer</th><th>Email</th><th>Phone</th><th class="num">Orders</th></tr></thead><tbody>
+      {% for p in customers %}<tr><td><a href="{{ url_for('customer',ident=p.customer_id) }}">{{ p.name }}</a></td><td>{{ p.email or '—' }}</td><td>{{ p.phone or '—' }}</td><td class="num">{{ p.orders }}</td></tr>{% endfor %}
+    </tbody></table></div>{% else %}<p class="empty">{{ 'No matching customers.' if query else 'Add a customer to track their purchases.' }}</p>{% endif %}
+  </section>
+
+{% elif view=='customer' %}
+  {{ heading('Edit customer' if item else 'Add customer') }}
+  {% set data=request.form if request.method=='POST' else (dict(item) if item else {}) %}
+  <form method="post" class="panel">{{ csrf() }}<div class="fields">
+    {{ input('name','Customer name',data.get('name',''),required=true) }}
+    {{ input('email','Email',data.get('email',''),'email') }}
+    {{ input('phone','Phone',data.get('phone',''),'tel') }}
+  </div><div class="actions"><button>Save customer</button><a href="{{ url_for('customers') }}">Cancel</a></div></form>
 
 {% endif %}
 </main></body></html>

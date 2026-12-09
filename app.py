@@ -214,6 +214,38 @@ def create_app(database=None):
                 flash(str(error), "error")
         return page("product", item=item)
 
+    @app.get("/customers")
+    def customers():
+        query = request.args.get("q", "").strip()
+        matches = rows("""SELECT c.*, COUNT(o.order_id) AS orders FROM customers c
+                          LEFT JOIN orders o ON c.customer_id=o.customer_id
+                          WHERE instr(lower(c.name || ' ' || COALESCE(c.email,'') || ' ' || COALESCE(c.phone,'')),lower(?))>0
+                          GROUP BY c.customer_id ORDER BY c.name,c.customer_id""", (query,))
+        return page("customers", customers=matches, query=query)
+
+    @app.route("/customers/new", methods=["GET", "POST"])
+    @app.route("/customers/<int:ident>", methods=["GET", "POST"])
+    def customer(ident=None):
+        item = record("customers", "customer_id", ident) if ident is not None else None
+        if request.method == "POST":
+            try:
+                email = field("email", "email", 254).lower() or None
+                if email and not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+                    raise InputError("Enter a valid email address.")
+                values = (field("name", "customer name", required=True), email, field("phone", "phone", 60))
+                with db():
+                    if item is None:
+                        db().execute("INSERT INTO customers(name,email,phone) VALUES (?,?,?)", values)
+                    else:
+                        db().execute("UPDATE customers SET name=?,email=?,phone=? WHERE customer_id=?", (*values, ident))
+                flash("Customer saved.", "success")
+                return redirect(url_for("customers"))
+            except sqlite3.IntegrityError:
+                flash("This email belongs to another customer.", "error")
+            except InputError as error:
+                flash(str(error), "error")
+        return page("customer", item=item)
+
     return app
 
 

@@ -62,6 +62,14 @@ class StoreTest(unittest.TestCase):
         self.assertIn(b"Coffee", self.web.get("/products?q=coffee").data)
         self.assertIn(b"No matching products", self.web.get("/products?q=other").data)
 
+    def test_customer_edit_and_duplicate_email(self):
+        self.post("/customers/new", name="Aster", email="a@example.test")
+        duplicate = self.post("/customers/new", name="Berry", email="A@EXAMPLE.TEST")
+        self.assertIn(b"another customer", duplicate.data)
+        self.assertIn(b"Customer saved", self.post("/customers/1", name="New name", phone="+123").data)
+        self.assertIn(b"New name", self.web.get("/customers?q=123").data)
+        self.assertEqual(self.result("SELECT count(*) FROM customers"), [(1,)])
+
 
 if __name__ == "__main__":
     unittest.main()

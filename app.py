@@ -95,6 +95,12 @@ def record(table, key, ident):
     return row
 
 
+ORDER_LIST = """
+    SELECT o.*, COALESCE(c.name, 'Walk-in') AS customer_name
+    FROM orders o LEFT JOIN customers c ON c.customer_id = o.customer_id
+"""
+
+
 def create_app(database=None):
     app = Flask(__name__, template_folder=str(ROOT), static_folder=None)
     path = Path(database or os.environ.get("RETAILFLOW_DB") or ROOT / "instance" / "retailflow.db")
@@ -246,7 +252,75 @@ def create_app(database=None):
                 flash(str(error), "error")
         return page("customer", item=item)
 
+    @app.route("/checkout", methods=["GET", "POST"])
+    def checkout():
+        ticket = secrets.token_hex(16)
+        quantities = {}
+        chosen = ""
+        if request.method == "POST":
+            ticket = request.form.get("ticket", "")
+            chosen = request.form.get("customer", "")
+            try:
+                if not re.fullmatch(r"[0-9a-f]{32}", ticket):
+                    ticket = secrets.token_hex(16)
+                    raise InputError("Review the cart and submit again.")
+                quantities = {key[4:]: value for key, value in request.form.items()
+                              if key.startswith("qty_") and value.strip() not in ("", "0")}
+                ident = save_order(ticket, chosen, quantities)
+                return redirect(url_for("order", ident=ident), code=303)
+            except InputError as error:
+                flash(str(error), "error")
+        catalog = rows("SELECT * FROM products WHERE stock>0 ORDER BY name,product_id")
+        people = rows("SELECT * FROM customers ORDER BY name,customer_id")
+        return page("checkout", products=catalog, customers=people, ticket=ticket,
+                    quantities=quantities, chosen=chosen)
+
+    @app.get("/orders/<int:ident>")
+    def order(ident):
+        sale = one(ORDER_LIST + " WHERE o.order_id=?", (ident,))
+        if sale is None:
+            abort(404)
+        lines = rows("""SELECT i.*, COALESCE(s.name,p.name) AS name FROM order_items i
+                        JOIN products p ON p.product_id=i.product_id
+                        LEFT JOIN sold_names s ON s.item_id=i.item_id
+                        WHERE i.order_id=? ORDER BY i.item_id""", (ident,))
+        return page("order", sale=sale, lines=lines)
+
     return app
+
+
+def save_order(ticket, customer_id, quantities):
+    with db():
+        # Serialize stock checks and writes. A repeated checkout returns its first receipt.
+        db().execute("BEGIN IMMEDIATE")
+        previous = one("SELECT order_id FROM checkout_tickets WHERE ticket=?", (ticket,))
+        if previous:
+            return previous["order_id"]
+        if not quantities:
+            raise InputError("Enter a quantity for at least one product.")
+        person = whole(customer_id, "customer ID", 1, 2**63-1) if customer_id else None
+        if person and not one("SELECT 1 FROM customers WHERE customer_id=?", (person,)):
+            raise InputError("Choose an existing customer.")
+        order_id = db().execute("INSERT INTO orders(customer_id) VALUES (?)", (person,)).lastrowid
+        total = Decimal("0.00")
+        for key, value in quantities.items():
+            ident = whole(key, "product ID", 1, 2**63-1)
+            count = whole(value, "quantity", 1)
+            product = one("SELECT * FROM products WHERE product_id=?", (ident,))
+            if product is None or count > product["stock"]:
+                name = product["name"] if product else "An item"
+                raise InputError(f"{name} has insufficient stock. Review the quantities.")
+            price = Decimal(str(product["price"])).quantize(CENT)
+            total += price * count
+            if total > Decimal("99999999999.99"):
+                raise InputError("This order exceeds the maximum receipt total.")
+            db().execute("UPDATE products SET stock=stock-? WHERE product_id=?", (count, ident))
+            line = db().execute("""INSERT INTO order_items(order_id,product_id,quantity,unit_price)
+                                   VALUES (?,?,?,?)""", (order_id, ident, count, str(price)))
+            db().execute("INSERT INTO sold_names VALUES (?,?)", (line.lastrowid, product["name"]))
+        db().execute("UPDATE orders SET total_amount=? WHERE order_id=?", (str(total), order_id))
+        db().execute("INSERT INTO checkout_tickets VALUES (?,?)", (ticket, order_id))
+    return order_id
 
 
 if __name__ == "__main__":

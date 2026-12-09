@@ -29,7 +29,7 @@
   {% if session.get('user') %}
     {% set nav = {'product':'products','customer':'customers','order':'orders'}.get(view,view) %}
     <nav aria-label="Store navigation">
-    {% for endpoint,label in [('home','Overview'),('products','Inventory'),('customers','Customers')] %}
+    {% for endpoint,label in [('home','Overview'),('products','Inventory'),('customers','Customers'),('checkout','Checkout')] %}
       <a href="{{ url_for(endpoint) }}" {% if nav==endpoint %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
     </nav>
@@ -51,7 +51,7 @@
   </section>
 
 {% elif view=='home' %}
-  {{ heading('Store overview','Add product',url_for('product')) }}
+  {{ heading('Store overview','New sale',url_for('checkout')) }}
   <section class="metrics" aria-label="Store metrics">
     {% for label,value in [("Products",inventory.products),("Low stock",inventory.low)] %}
       <div class="metric"><span>{{ label }}</span><strong>{{ value }}</strong></div>
@@ -104,5 +104,41 @@
     {{ input('phone','Phone',data.get('phone',''),'tel') }}
   </div><div class="actions"><button>Save customer</button><a href="{{ url_for('customers') }}">Cancel</a></div></form>
 
+{% elif view=='checkout' %}
+  {{ heading('Checkout') }}
+  <section class="panel">
+  {% if products %}<form method="post" id="cart">{{ csrf() }}<input type="hidden" name="ticket" value="{{ ticket }}">
+    <div class="fields"><label>Customer<select name="customer"><option value="">Walk-in</option>
+      {% for c in customers %}<option value="{{ c.customer_id }}" {% if chosen==c.customer_id|string %}selected{% endif %}>{{ c.name }} · #{{ c.customer_id }}</option>{% endfor %}
+    </select></label></div>
+    <div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Price</th><th class="num">On hand</th><th class="num">Quantity</th></tr></thead><tbody>
+      {% for p in products %}<tr><td>{{ p.name }}</td><td class="num">{{ p.price|money }}</td><td class="num">{{ p.stock }}</td>
+        <td class="num"><input class="qty" aria-label="Quantity for {{ p.name }}" type="number" min="0" step="1" max="{{ p.stock }}"
+          data-cents="{{ (p.price*100)|round|int }}" name="qty_{{ p.product_id }}" value="{{ quantities.get(p.product_id|string,'') }}" placeholder="0"></td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="receipt-total"><span>Cart total <strong id="cart-total" aria-live="polite">0.00</strong></span><button>Complete sale</button></div>
+    <noscript><p>The receipt will show the final total.</p></noscript>
+  </form>
+  <script>
+    const cart = document.querySelector('#cart');
+    const inputs = Array.from(cart.querySelectorAll('.qty'));
+    const format = new Intl.NumberFormat('en', {minimumFractionDigits:2, maximumFractionDigits:2});
+    function updateTotal() {
+      const cents = inputs.reduce((sum, input) => sum + Number(input.dataset.cents) * (input.valueAsNumber || 0), 0);
+      document.querySelector('#cart-total').textContent = format.format(cents / 100);
+    }
+    cart.addEventListener('input', updateTotal);
+    updateTotal();
+  </script>
+  {% else %}<p class="empty">There are no units available to sell. <a href="{{ url_for('products') }}">Open inventory</a> to add stock.</p>{% endif %}
+  </section>
+
+{% elif view=='order' %}
+  <div class="heading"><div><h1>Receipt #{{ sale.order_id }}</h1><p class="subline">{{ sale.order_date }} UTC · {{ sale.customer_name }}</p></div>
+    <div class="actions"><button class="secondary" type="button" onclick="window.print()">Print receipt</button><a class="button" href="{{ url_for('checkout') }}">New sale</a></div>
+  </div>
+  <section class="panel"><div class="table-wrap"><table><thead><tr><th>Product</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>
+    {% for line in lines %}<tr><td>{{ line.name }}</td><td class="num">{{ line.quantity }}</td><td class="num">{{ line.unit_price|money }}</td><td class="num">{{ (line.unit_price*line.quantity)|money }}</td></tr>{% endfor %}
+  </tbody></table></div><div class="receipt-total"><span>Total</span><strong>{{ sale.total_amount|money }}</strong></div></section>
 {% endif %}
 </main></body></html>

@@ -20,7 +20,7 @@ function resetMatches() {
 function refreshApply() {
   applyQuick.hidden = !draft.length;
   applyQuick.disabled = !draft.length || draft.some(row =>
-    !row.choice.value || !row.quantity.checkValidity() || !row.quantity.value);
+    !row.choice.value || !row.quantity.checkValidity());
 }
 function showMatches(items) {
   for (const item of items) {
@@ -36,21 +36,29 @@ function showMatches(items) {
       choice.add(option);
     }
     choice.add(new Option({{ tr('Use as a custom item')|tojson }}, 'custom'));
-    choice.value = item.selected ? String(item.selected) : '';
+    choice.value = item.selected ? String(item.selected) : (item.options.length ? '' : 'custom');
+    if (item.typo) {
+      const hint = document.createElement('small');
+      hint.textContent = {{ tr('Possible typo')|tojson }} + ' · ' + item.options[0].name;
+      label.append(hint);
+    }
     label.append(choice);
     const qtyLabel = document.createElement('label');
     qtyLabel.textContent = {{ tr('Quantity')|tojson }};
     const quantity = document.createElement('input');
     quantity.type = 'number'; quantity.min = 1; quantity.max = 999999999;
-    quantity.step = 1; quantity.required = true; quantity.value = item.qty;
+    quantity.step = 1; quantity.placeholder = '1'; quantity.value = item.qty;
     qtyLabel.append(quantity);
+    const specLabel = document.createElement('label'), spec = document.createElement('input');
+    specLabel.textContent = {{ tr('Specification / second check')|tojson }};
+    spec.maxLength = 240; spec.value = item.spec || ''; specLabel.append(spec);
     const remove = document.createElement('button');
     remove.type = 'button'; remove.className = 'secondary'; remove.textContent = {{ tr('Remove')|tojson }};
-    const row = {item, choice, quantity};
+    const row = {item, choice, quantity, spec};
     draft.push(row);
     remove.onclick = () => { draft.splice(draft.indexOf(row),1); line.remove(); refreshApply(); };
     choice.onchange = quantity.oninput = () => { matchStatus.textContent=''; refreshApply(); };
-    line.append(label,qtyLabel,remove); review.append(line);
+    line.append(label,qtyLabel,specLabel,remove); review.append(line);
   }
   refreshApply();
 }
@@ -80,22 +88,22 @@ applyQuick.onclick = () => {
   if (applyQuick.disabled || !draft.length) return;
   const quantities = new Map();
   const additions = [];
-  for (const {item,choice,quantity} of draft) {
-    const count = quantity.valueAsNumber;
+  for (const {item,choice,quantity,spec} of draft) {
+    const count = quantity.value === '' ? 1 : quantity.valueAsNumber;
     const product = item.options.find(p => String(p.id) === choice.value);
     if (product) {
-      const already = quantities.get(product.id) ?? lines.reduce((sum,l) => sum + (Number(l.id) === product.id ? Number(l.qty || 0) : 0), 0);
+      const already = quantities.get(product.id) ?? lines.reduce((sum,l) => sum + (Number(l.id) === product.id ? Number(l.qty || 1) : 0), 0);
       if (already + count > product.stock) {
         matchStatus.textContent = product.name + ' · ' + {{ tr('Insufficient stock. Reduce the quantity.')|tojson }};
         return;
       }
       quantities.set(product.id, already + count);
     }
-    additions.push({product, name:item.name, count});
+    additions.push({product, name:item.name, count, spec:spec.value.trim()});
   }
-  for (const {product,name,count} of additions) {
-    if (product) addProduct(product,count);
-    else lines.push({name,price:'',qty:count});
+  for (const {product,name,count,spec} of additions) {
+    if (product) addProduct(product,count,spec);
+    else lines.push({name,price:'',qty:count,spec});
   }
   phrase.value = ''; resetMatches(); display();
   matchStatus.textContent = {{ tr('Added to the sale.')|tojson }};

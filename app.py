@@ -405,6 +405,18 @@ def create_app(database=None):
         lines = []
         chosen = request.form.get("customer", "")
         note = request.form.get("note", "")
+        revision = request.form.get("revision", "0")
+        if request.method == "GET" and request.args.get("draft"):
+            ticket = request.args["draft"]
+            saved = picking_list(ticket)
+            if saved is None:
+                receipt = one("SELECT order_id FROM checkout_tickets WHERE ticket=?", (ticket,))
+                if receipt:
+                    return redirect(url_for("order", ident=receipt["order_id"]))
+                abort(404)
+            data = json.loads(saved["payload"])
+            lines, chosen, note = data["lines"], data["customer"], data["note"]
+            revision = saved["revision"]
         if request.method == "POST":
             try:
                 if "cart" in request.form:
@@ -420,7 +432,15 @@ def create_app(database=None):
                 if not re.fullmatch(r"[0-9a-f]{32}", ticket):
                     ticket = secrets.token_hex(16)
                     raise InputError(tr("Review the cart and submit again."))
-                ident = save_order(ticket, chosen, lines, field("note", "order note", 1000))
+                note = field("note", "order note", 1000)
+                revision = whole(revision, "revision", 0)
+                if request.form.get("action") == "draft":
+                    completed = save_picking_list(ticket, revision, chosen, note, lines)
+                    if completed:
+                        return redirect(url_for("order", ident=completed), code=303)
+                    flash(tr("Picking list saved."), "success")
+                    return redirect(url_for("checkout", draft=ticket), code=303)
+                ident = save_order(ticket, chosen, lines, note, revision)
                 return redirect(url_for("order", ident=ident), code=303)
             except (json.JSONDecodeError, RecursionError):
                 lines = []
@@ -428,7 +448,11 @@ def create_app(database=None):
             except InputError as error:
                 flash(str(error), "error")
         people = rows("SELECT customer_id,name FROM customers ORDER BY name,customer_id")
-        return page("checkout", customers=people, ticket=ticket, cart=lines, chosen=chosen, note=note)
+        drafts = rows("""SELECT ticket,caption,updated_at FROM picking_lists
+                         WHERE ? OR cashier_id=? ORDER BY updated_at DESC,rowid DESC""",
+                      (int(g.owner), session.get("uid")))
+        return page("checkout", customers=people, ticket=ticket, cart=lines, chosen=chosen, note=note,
+                    revision=revision, drafts=drafts)
 
     @app.post("/checkout/match")
     def match_sale_items():
@@ -470,18 +494,76 @@ def create_app(database=None):
                         WHERE i.order_id=? UNION ALL
                         SELECT quantity,unit_price,name,after_item,item_id FROM custom_order_items WHERE order_id=?
                         ORDER BY anchor,seq""", (ident,ident))
+        specs = {(r["kind"], r["line_id"]): r["spec"] for r in
+                 rows("SELECT kind,line_id,spec FROM receipt_specs WHERE order_id=?", (ident,))}
+        lines = [dict(r, spec=specs.get(("custom", r["seq"]) if r["seq"] else ("catalog", r["anchor"]), ""))
+                 for r in lines]
         return page("order", sale=sale, lines=lines, note=details["note"] if details else "")
 
     return app
 
 
-def save_order(ticket, customer_id, lines, note):
+def picking_list(ticket):
+    saved = one("SELECT * FROM picking_lists WHERE ticket=?", (ticket,))
+    if saved and not g.owner and saved["cashier_id"] != session.get("uid"):
+        abort(403)
+    return saved
+
+
+def check_revision(ticket, revision):
+    saved = picking_list(ticket)
+    if revision != (saved["revision"] if saved else 0):
+        raise InputError(tr("This list was updated. Reopen it from Saved picking lists."))
+    return saved
+
+
+def spec_text(entry):
+    spec = str(entry.get("spec") or "").strip()
+    if len(spec) > 240:
+        raise InputError(tr("Use up to 240 characters for the specification."))
+    return spec
+
+
+def save_picking_list(ticket, revision, customer, note, lines):
+    with db():
+        db().execute("BEGIN IMMEDIATE")
+        receipt = one("SELECT order_id FROM checkout_tickets WHERE ticket=?", (ticket,))
+        if receipt:
+            return receipt["order_id"]
+        check_revision(ticket, revision)
+        if not lines:
+            raise InputError(tr("Add a product first."))
+        normalized = []
+        for entry in lines:
+            name = str(entry.get("name") or "").strip()
+            ident = entry.get("id")
+            base = None
+            if ident not in (None, ""):
+                product = record("products", "product_id", whole(str(ident), "product ID", 1, 2**63-1))
+                ident, name, base = product["product_id"], product["name"], product["price"]
+            if not name or len(name) > 120:
+                raise InputError(tr("Enter an item name of up to 120 characters."))
+            raw_price = str(entry.get("price", "")).strip()
+            price = amount("price", raw_price) if raw_price else ""
+            qty = whole(str(entry.get("qty", "")).strip() or "1", "quantity", 1)
+            normalized.append(dict(id=ident, name=name, qty=qty, spec=spec_text(entry), base=base, price=price))
+        payload = json.dumps(dict(lines=normalized, customer=customer, note=note), ensure_ascii=False)
+        caption = " · ".join(item["name"] for item in normalized[:3])
+        db().execute("""INSERT INTO picking_lists(ticket,cashier_id,caption,payload,revision)
+                        VALUES (?,?,?,?,1) ON CONFLICT(ticket) DO UPDATE SET caption=excluded.caption,
+                        payload=excluded.payload,revision=revision+1,updated_at=CURRENT_TIMESTAMP""",
+                     (ticket, session.get("uid"), caption, payload))
+    return None
+
+
+def save_order(ticket, customer_id, lines, note, revision=0):
     with db():
         # Serialize stock checks and writes. A repeated checkout returns its first receipt.
         db().execute("BEGIN IMMEDIATE")
         previous = one("SELECT order_id FROM checkout_tickets WHERE ticket=?", (ticket,))
         if previous:
             return previous["order_id"]
+        check_revision(ticket, revision)
         if not lines:
             raise InputError(tr("Enter a quantity for at least one product."))
         person = whole(customer_id, "customer ID", 1, 2**63-1) if customer_id else None
@@ -491,16 +573,20 @@ def save_order(ticket, customer_id, lines, note):
         total = Decimal("0.00")
         anchor = 0
         for entry in lines:
-            count = whole(str(entry.get("qty", "")), "quantity", 1)
+            count = whole(str(entry.get("qty", "")).strip() or "1", "quantity", 1)
+            spec = spec_text(entry)
             raw_id = entry.get("id")
             raw_price = str(entry.get("price", "")).strip()
             if raw_id in (None, ""):
                 name = str(entry.get("name") or "").strip()
                 if not name or len(name) > 120:
                     raise InputError(tr("Enter an item name of up to 120 characters."))
+                if not raw_price:
+                    raise InputError(tr("Price pending for {name}. Enter a price to complete the sale, or save the picking list.", name=name))
                 price = Decimal(amount("price", raw_price))
-                db().execute("""INSERT INTO custom_order_items(order_id,after_item,name,quantity,unit_price)
-                                VALUES (?,?,?,?,?)""", (order_id, anchor, name, count, str(price)))
+                line_id = db().execute("""INSERT INTO custom_order_items(order_id,after_item,name,quantity,unit_price)
+                                VALUES (?,?,?,?,?)""", (order_id, anchor, name, count, str(price))).lastrowid
+                kind = "custom"
             else:
                 ident = whole(str(raw_id), "product ID", 1, 2**63-1)
                 product = one("SELECT * FROM products WHERE product_id=?", (ident,))
@@ -512,12 +598,16 @@ def save_order(ticket, customer_id, lines, note):
                 anchor = db().execute("""INSERT INTO order_items(order_id,product_id,quantity,unit_price)
                                           VALUES (?,?,?,?)""", (order_id, ident, count, str(price))).lastrowid
                 db().execute("INSERT INTO sold_names VALUES (?,?)", (anchor, product["name"]))
+                line_id, kind = anchor, "catalog"
+            if spec:
+                db().execute("INSERT INTO receipt_specs VALUES (?,?,?,?)", (order_id, kind, line_id, spec))
             total += price * count
             if total > Decimal("99999999999.99"):
                 raise InputError(tr("This order exceeds the maximum receipt total."))
         db().execute("INSERT INTO order_details VALUES (?,?,?)", (order_id, session.get("uid"), note))
         db().execute("UPDATE orders SET total_amount=? WHERE order_id=?", (str(total), order_id))
         db().execute("INSERT INTO checkout_tickets VALUES (?,?)", (ticket, order_id))
+        db().execute("DELETE FROM picking_lists WHERE ticket=?", (ticket,))
     return order_id
 
 

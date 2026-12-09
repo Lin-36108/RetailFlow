@@ -106,7 +106,7 @@ main { padding-top:48px }.overline { color:var(--quiet); font-size:.72rem; font-
 .grants label { flex-direction:row;align-items:center }.grants input { accent-color:var(--primary) }
 #matches:not(:empty) { border:1px solid var(--line);padding:10px 14px;border-radius:8px;margin:0 0 18px;max-height:300px;overflow:auto }
 .match-row { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 0 }.match-row button { padding:5px 12px }
-.sale-line { display:grid;grid-template-columns:minmax(9rem,2fr) minmax(6rem,1fr) minmax(5rem,.7fr) auto;gap:12px;align-items:end;padding:12px 0;border-top:1px solid var(--line) }
+.sale-line { display:grid;grid-template-columns:minmax(8rem,1.3fr) minmax(4rem,.55fr) minmax(8rem,1.4fr) minmax(5rem,.8fr) auto;gap:12px;align-items:end;padding:12px 0;border-top:1px solid var(--line) }
 .sale-line label { font-size:.82rem }.sale-line input { width:100% }
 #sale-lines { margin-bottom:20px }textarea { resize:vertical;font:inherit;color:var(--ink);padding:9px;border:1px solid #91aaa1;border-radius:6px }
 button:disabled { opacity:.55;cursor:default }.receipt-note { margin-top:18px;white-space:pre-wrap;overflow-wrap:anywhere }
@@ -116,7 +116,10 @@ button:disabled { opacity:.55;cursor:default }.receipt-note { margin-top:18px;wh
 .quick-entry textarea { width:100%; box-sizing:border-box }
 .quick-entry small { display:block; color:var(--quiet); margin:4px 0 }
 .quick-entry .tool { margin:0 0 8px }
-.quick-line { display:grid; grid-template-columns:minmax(0, 1fr) 6rem auto; align-items:end; gap:10px; margin:12px 0 }
+.quick-line { display:grid; grid-template-columns:minmax(0, 1.4fr) 5rem minmax(7rem,1fr) auto; align-items:end; gap:10px; margin:12px 0 }
 .quick-line select, .quick-line input { width:100% }
 #quick-apply { margin-top:6px }
 @media(max-width:600px) { .quick-line { grid-template-columns:1fr 5rem }.quick-line label:first-child { grid-column:1/-1 } }
+
+.saved-lists summary { cursor:pointer;font-weight:650 }.saved-lists .tool {margin:10px 0}.spec-text { overflow-wrap:anywhere;white-space:pre-wrap }
+@media(max-width:700px){.quick-line,.sale-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .quick-line label:first-child{grid-column:auto}}

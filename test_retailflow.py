@@ -101,6 +101,9 @@ class StoreTest(unittest.TestCase):
         settings = self.post("/settings", store_name="青禾", language="zh").get_data(as_text=True)
         self.assertIn('lang="zh-CN"', settings)
         self.assertIn("设置已保存", settings)
+        self.assertIn("语言 / Language", settings)
+        self.assertIn("语言 / Language", self.post("/settings", store_name="青禾", language="en").get_data(as_text=True))
+        self.post("/settings", store_name="青禾", language="zh")
         for route, label in [("/", "门店概览"), ("/products/new", "售价"), ("/checkout", "结账"),
                              ("/customers/new", "邮箱（选填）"), ("/orders", "订单")]:
             page = self.web.get(route).get_data(as_text=True)
@@ -244,6 +247,47 @@ class StoreTest(unittest.TestCase):
         helper.post("/access", data=dict(csrf=hidden(helper.get("/access"),"csrf"), username="helper", password="helper-test-password"))
         token = hidden(helper.get("/products"),"csrf")
         self.assertEqual(helper.post("/checkout/match", data=dict(csrf=token, phrase="two cups")).status_code,403)
+
+    def test_optional_picking_list_and_receipt_specs(self):
+        self.add("矿泉水", "2.50", "8")
+        ticket = self.ticket()
+        raw = [{"name": "包装"}, {"id": 1, "qty": "3", "spec": "500毫升"}]
+        data = dict(ticket=ticket, cart=json.dumps(raw))
+        self.assertIn(b"Picking list saved", self.post("/checkout", action="draft", **data).data)
+        saved = self.web.get("/checkout?draft=" + ticket).get_data(as_text=True)
+        self.assertIn('name="revision" value="1"', saved)
+        self.assertEqual(self.result("SELECT stock FROM products"), [(8,)])
+        self.assertEqual(self.result("SELECT COUNT(*) FROM orders"), [(0,)])
+        self.assertIn(b"Price pending", self.post("/checkout", revision="1", **data).data)
+        raw[0].update(price="0", spec="已复核")
+        data["cart"] = json.dumps(raw)
+        self.post("/checkout", action="draft", revision="1", **data)
+        self.assertIn(b"list was updated", self.post("/checkout", revision="1", **data).data)
+        for _ in range(2):
+            receipt = self.post("/checkout", revision="2", **data).get_data(as_text=True)
+            self.assertIn("500毫升", receipt)
+            self.assertIn("已复核", receipt)
+            self.assertIn("7.50", receipt)
+        self.assertEqual(self.result("SELECT stock FROM products"), [(5,)])
+        self.assertEqual(self.result("SELECT count(*) FROM picking_lists"), [(0,)])
+        self.assertEqual(self.result("SELECT quantity FROM custom_order_items"), [(1,)])
+
+    def test_quantity_specs_and_typo_suggestions(self):
+        for name in ("矿泉水","苹果","香蕉","滤杯","3M 胶带"):
+            self.add(name)
+        def parse(text):
+            return self.web.post("/checkout/match", data={"csrf":self.csrf,"phrase":text}).get_json()
+        for phrase in ("矿泉水500毫升3瓶","3瓶矿泉水500毫升","矿泉水 500毫升 3"):
+            r = parse(phrase)[0]
+            self.assertEqual((r["name"], r["qty"], r["spec"], r["selected"]), ("矿泉水",3,"500毫升",1))
+        for phrase in ("苹果2 香蕉3","2苹果3香蕉"):
+            self.assertEqual([(r["selected"],r["qty"]) for r in parse(phrase)],[(2,2),(3,3)])
+        r = parse("滤怀2")[0]
+        self.assertEqual((r["qty"],r["typo"],r["selected"]), (2,True,None))
+        self.assertEqual(r["options"][0]["name"], "滤杯")
+        r = parse("矿泉水3瓶 规格 拿货已核对")[0]
+        self.assertEqual((r["qty"],r["spec"]),(3,"拿货已核对"))
+        self.assertEqual(parse("3M 胶带")[0]["qty"],1)
 
     def test_original_database_remains_readable(self):
         with closing(sqlite3.connect(self.path)) as db, db:

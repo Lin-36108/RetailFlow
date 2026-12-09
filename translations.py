@@ -183,5 +183,19 @@ ZH = {
     "Microphone access was denied. You can type here.": "麦克风权限未开启，可以直接打字。",
     "You can edit the transcript.": "可以修改转写文字。",
     "Stop dictation": "结束语音",
-    "Listening…": "正在听…"
+    "Listening…": "正在听…",
+    "Saved picking lists": "待复核清单",
+    "Save for second check": "保存待复核",
+    "Review picking list": "复核拿货清单",
+    "Picking list saved.": "拿货清单已保存，可稍后回来复核。",
+    "This list was updated. Reopen it from Saved picking lists.": "清单已有更新，请从待复核清单中重新打开。",
+    "Use up to 240 characters for the specification.": "规格或复核说明最多可填 240 个字符。",
+    "Add a product first.": "请先添加商品。",
+    "Price pending for {name}. Enter a price to complete the sale, or save the picking list.": "「{name}」单价待填。可先保存待复核，正式结账时再补价。",
+    "Enter the price to check out, or save for a second check.": "请补单价后结账，或点「保存待复核」稍后再填。",
+    "Specification / second check": "规格／复核说明",
+    "Size, color or picking note": "尺寸、颜色或拿货核对记录",
+    "Prices pending": "有商品待补价",
+    "Add later": "稍后补价",
+    "Possible typo": "疑似错字，可能想找"
 }

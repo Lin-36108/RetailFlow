@@ -90,3 +90,20 @@ CREATE TABLE IF NOT EXISTS custom_order_items (
     unit_price REAL NOT NULL CHECK(unit_price>=0)
 );
 CREATE INDEX IF NOT EXISTS custom_items_by_order ON custom_order_items(order_id);
+
+CREATE TABLE IF NOT EXISTS picking_lists (
+    ticket TEXT PRIMARY KEY,
+    cashier_id INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    caption TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS receipt_specs (
+    order_id INTEGER NOT NULL REFERENCES orders(order_id),
+    kind TEXT NOT NULL,
+    line_id INTEGER NOT NULL,
+    spec TEXT NOT NULL,
+    PRIMARY KEY (order_id, kind, line_id)
+);

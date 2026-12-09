@@ -1,0 +1,143 @@
+// Typed phrases and finalized dictation share the same review and cart flow.
+const phrase = document.querySelector('#quick-phrase');
+const review = document.querySelector('#quick-review');
+const applyQuick = document.querySelector('#quick-apply');
+const matchStatus = document.querySelector('#quick-status');
+const voice = document.querySelector('#dictate');
+const voiceStatus = document.querySelector('#speech-status');
+let generation = 0;
+let matchTimer;
+let draft = [];
+
+function resetMatches() {
+  generation++;
+  clearTimeout(matchTimer);
+  review.replaceChildren();
+  draft = [];
+  applyQuick.hidden = true;
+  matchStatus.textContent = '';
+}
+function refreshApply() {
+  applyQuick.hidden = !draft.length;
+  applyQuick.disabled = !draft.length || draft.some(row =>
+    !row.choice.value || !row.quantity.checkValidity() || !row.quantity.value);
+}
+function showMatches(items) {
+  for (const item of items) {
+    const line = document.createElement('div');
+    line.className = 'quick-line';
+    const label = document.createElement('label');
+    label.textContent = item.name;
+    const choice = document.createElement('select');
+    choice.add(new Option({{ tr('Choose a match')|tojson }}, ''));
+    for (const product of item.options) {
+      const option = new Option(product.name + ' · ' + format.format(product.price) + ' · ' + text.stock + ' ' + product.stock, String(product.id));
+      option.disabled = product.stock < 1;
+      choice.add(option);
+    }
+    choice.add(new Option({{ tr('Use as a custom item')|tojson }}, 'custom'));
+    choice.value = item.selected ? String(item.selected) : '';
+    label.append(choice);
+    const qtyLabel = document.createElement('label');
+    qtyLabel.textContent = {{ tr('Quantity')|tojson }};
+    const quantity = document.createElement('input');
+    quantity.type = 'number'; quantity.min = 1; quantity.max = 999999999;
+    quantity.step = 1; quantity.required = true; quantity.value = item.qty;
+    qtyLabel.append(quantity);
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'secondary'; remove.textContent = {{ tr('Remove')|tojson }};
+    const row = {item, choice, quantity};
+    draft.push(row);
+    remove.onclick = () => { draft.splice(draft.indexOf(row),1); line.remove(); refreshApply(); };
+    choice.onchange = quantity.oninput = () => { matchStatus.textContent=''; refreshApply(); };
+    line.append(label,qtyLabel,remove); review.append(line);
+  }
+  refreshApply();
+}
+function scheduleMatch() {
+  resetMatches();
+  const value = phrase.value.trim();
+  if (!value) return;
+  const current = generation;
+  matchStatus.textContent = {{ tr('Matching items…')|tojson }};
+  matchTimer = setTimeout(async () => {
+    try {
+      const response = await fetch({{ url_for('match_sale_items')|tojson }}, {
+        method:'POST', body:new URLSearchParams({phrase:value, csrf:form.elements.csrf.value})
+      });
+      if (!response.ok) throw new Error();
+      const entries = await response.json();
+      if (generation !== current) return;
+      showMatches(entries);
+      matchStatus.textContent = entries.length ? '' : text.none;
+    } catch {
+      if (generation === current) matchStatus.textContent = text.failed;
+    }
+  }, 250);
+}
+phrase.addEventListener('input', scheduleMatch);
+applyQuick.onclick = () => {
+  if (applyQuick.disabled || !draft.length) return;
+  const quantities = new Map();
+  const additions = [];
+  for (const {item,choice,quantity} of draft) {
+    const count = quantity.valueAsNumber;
+    const product = item.options.find(p => String(p.id) === choice.value);
+    if (product) {
+      const already = quantities.get(product.id) ?? lines.reduce((sum,l) => sum + (Number(l.id) === product.id ? Number(l.qty || 0) : 0), 0);
+      if (already + count > product.stock) {
+        matchStatus.textContent = product.name + ' · ' + {{ tr('Insufficient stock. Reduce the quantity.')|tojson }};
+        return;
+      }
+      quantities.set(product.id, already + count);
+    }
+    additions.push({product, name:item.name, count});
+  }
+  for (const {product,name,count} of additions) {
+    if (product) addProduct(product,count);
+    else lines.push({name,price:'',qty:count});
+  }
+  phrase.value = ''; resetMatches(); display();
+  matchStatus.textContent = {{ tr('Added to the sale.')|tojson }};
+};
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+const dictateLabel = {{ tr('Dictate')|tojson }};
+const retrySpeech = {{ tr('Dictation unavailable. Type here or use system dictation.')|tojson }};
+if (!Recognition) {
+  voice.disabled = true; voiceStatus.textContent = retrySpeech;
+} else {
+  let running = null;
+  voiceStatus.textContent = {{ tr('Voice input uses your browser’s speech service.')|tojson }};
+  voice.onclick = () => {
+    if (running) { running.stop(); return; }
+    const prefix = phrase.value.trim();
+    let failed = false;
+    try {
+      const rec = new Recognition();
+      rec.lang = document.documentElement.lang.startsWith('zh') ? 'zh-CN' : 'en-US';
+      rec.continuous = false; rec.interimResults = true;
+      rec.onresult = event => {
+        const transcript = Array.from(event.results, r => r[0].transcript.trim()).join(' ');
+        phrase.value = [prefix,transcript].filter(Boolean).join(', ').slice(0,800);
+      };
+      rec.onerror = event => {
+        failed = true;
+        voiceStatus.textContent = event.error === 'not-allowed'
+          ? {{ tr('Microphone access was denied. You can type here.')|tojson }} : retrySpeech;
+      };
+      rec.onend = () => {
+        running = null; phrase.readOnly = false;
+        voice.textContent = dictateLabel; voice.setAttribute('aria-pressed','false');
+        if (!failed) voiceStatus.textContent = {{ tr('You can edit the transcript.')|tojson }};
+        scheduleMatch();
+      };
+      rec.start();
+      running = rec;
+      resetMatches(); phrase.readOnly = true;
+      voice.textContent = {{ tr('Stop dictation')|tojson }};
+      voice.setAttribute('aria-pressed','true');
+      voiceStatus.textContent = {{ tr('Listening…')|tojson }};
+    } catch { voiceStatus.textContent = retrySpeech; }
+  };
+  window.addEventListener('pagehide', () => { if (running) running.abort(); });
+}

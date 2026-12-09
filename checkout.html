@@ -1,5 +1,13 @@
 {{ heading('Checkout') }}
 <section class="panel">
+    <section class="quick-entry">
+      <div class="tool"><label for="quick-phrase">{{ tr('Quick entry') }}</label><button type="button" class="secondary" id="dictate" aria-pressed="false">{{ tr('Dictate') }}</button></div>
+      <textarea id="quick-phrase" rows="2" maxlength="800" placeholder="{{ tr('For example: two coffee filters, one canvas bag') }}"></textarea>
+      <small id="speech-status" role="status"></small>
+      <div id="quick-review"></div>
+      <button type="button" id="quick-apply" hidden>{{ tr('Add to sale') }}</button>
+      <small id="quick-status" role="status"></small>
+    </section>
   <form id="cart" method="post">{{ csrf() }}
     <input type="hidden" name="ticket" value="{{ ticket }}"><input type="hidden" name="cart" id="cart-data">
     <div class="fields"><label>{{ tr('Customer') }}<select name="customer"><option value="">{{ tr('Walk-in') }}</option>
@@ -7,6 +15,7 @@
     </select></label>
     <label>{{ tr('Find a product or category') }}<input id="product-search" type="search" autocomplete="off" placeholder="{{ tr('Name, category or product ID') }}"></label></div>
     <div id="matches" aria-live="polite"></div>
+
     <div class="tool"><h2>{{ tr('Sale items') }}</h2><button type="button" class="secondary" id="custom-add">+ {{ tr('Custom item') }}</button></div>
     <p id="empty-cart" class="empty">{{ tr('Search for a product or add a custom item.') }}</p>
     <div id="sale-lines"></div>
@@ -65,6 +74,12 @@
     lines.push({name:'',price:'',qty:1}); display();
     container.lastElementChild.querySelector('input').focus();
   };
+  function addProduct(product, quantity) {
+    const existing = lines.find(line => Number(line.id) === product.id);
+    if (existing) existing.qty = Number(existing.qty || 0) + quantity;
+    else lines.push({id:product.id,name:product.name,base:product.price,price:'',qty:quantity});
+  }
+  {% include 'quick_entry_script.html' %}
   let version = 0;
   let timer;
   search.oninput = () => {
@@ -87,9 +102,7 @@
           info.textContent = product.name + ' · ' + format.format(product.price) + ' · ' + text.stock + ' ' + product.stock;
           add.type = 'button'; add.className = 'secondary'; add.textContent = text.add; add.disabled = product.stock === 0;
           add.onclick = () => {
-            const existing = lines.find(line => line.id === product.id);
-            if (existing) existing.qty = Number(existing.qty || 0) + 1;
-            else lines.push({id:product.id,name:product.name,base:product.price,price:'',qty:1});
+            addProduct(product, 1);
             ++version; search.value = ''; matches.replaceChildren(); display(); search.focus();
           };
           row.append(info,add); matches.append(row);

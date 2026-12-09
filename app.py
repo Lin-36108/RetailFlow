@@ -12,6 +12,7 @@ from flask import (
     Flask, abort, jsonify, current_app, flash, g, redirect, render_template,
     request, send_from_directory, session, url_for,
 )
+from quick_entry import match_entries
 from translations import ZH
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -46,7 +47,7 @@ def rows(sql, params=()):
 
 
 PERMISSIONS = {"checkout": "Checkout", "products": "Inventory", "customers": "Customers", "orders": "Orders"}
-ROUTE_PERMISSION = {"product": "products", "customer": "customers", "search_items": "checkout"}
+ROUTE_PERMISSION = {"product": "products", "customer": "customers", "search_items": "checkout", "match_sale_items": "checkout"}
 
 
 def allowed(feature):
@@ -428,6 +429,14 @@ def create_app(database=None):
                 flash(str(error), "error")
         people = rows("SELECT customer_id,name FROM customers ORDER BY name,customer_id")
         return page("checkout", customers=people, ticket=ticket, cart=lines, chosen=chosen, note=note)
+
+    @app.post("/checkout/match")
+    def match_sale_items():
+        phrase = request.form.get("phrase", "").strip()
+        if len(phrase) > 800:
+            abort(400)
+        products = rows("SELECT product_id AS id,name,price,stock FROM products") if phrase else []
+        return jsonify(match_entries(phrase, products))
 
     @app.get("/checkout/products")
     def search_items():

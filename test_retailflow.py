@@ -218,6 +218,33 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(impostor.get("/settings").location, "/access")
         self.assertEqual(demo.test_client().get("/checkout").location, "/access")
 
+    def test_quick_entry_matching_and_quantities(self):
+        self.add("手冲咖啡滤杯")
+        self.add("帆布提袋")
+        self.add("玻璃杯")
+        self.add("3M 胶带")
+        self.add("Coffee filter")
+        self.add("Coffee mug", stock="0")
+        def match(phrase):
+            return self.web.post("/checkout/match", data={"csrf": self.csrf, "phrase": phrase}).get_json()
+        r = match("要买的包装，两个滤杯，一个帆布提袋")
+        self.assertEqual([(v["selected"],v["qty"]) for v in r], [(None,1),(1,2),(2,1)])
+        self.assertEqual([(v["selected"],v["qty"]) for v in match("滤杯十二个和帆布提袋 x3")], [(1,12),(2,3)])
+        self.assertEqual(match("3M 胶带")[0]["selected"], 4)
+        self.assertEqual(match("three coffee filters")[0]["selected"], 5)
+        self.assertIsNone(match("杯")[0]["selected"])
+        self.assertIsNone(match("Coffee mug")[0]["selected"])
+        self.assertEqual(match("Coffee mug")[0]["options"][0]["stock"], 0)
+        self.assertFalse(match("全新定制礼物")[0]["options"])
+        self.assertEqual(self.result("SELECT count(*) FROM orders"), [(0,)])
+
+    def test_matching_requires_checkout_permission(self):
+        self.post("/settings/staff", action="add", username="helper", password="helper-test-password", permissions="products")
+        helper = self.app.test_client()
+        helper.post("/access", data=dict(csrf=hidden(helper.get("/access"),"csrf"), username="helper", password="helper-test-password"))
+        token = hidden(helper.get("/products"),"csrf")
+        self.assertEqual(helper.post("/checkout/match", data=dict(csrf=token, phrase="two cups")).status_code,403)
+
     def test_original_database_remains_readable(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             for table in ("checkout_tickets", "sold_names", "app_settings"):

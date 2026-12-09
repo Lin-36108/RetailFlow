@@ -18,6 +18,7 @@ Open **http://127.0.0.1:5050**. On first launch, create the store owner account.
 1. Open **Inventory → Add product**. Enter a name, sale price, unit cost and opening stock. Use **Adjust stock** on a product for later deliveries or write-offs.
 2. Optionally add a customer with **Customers → Add customer**. You can also sell to a walk-in.
 3. Open **Checkout** and search for items by name, category or product ID. Add the items to the cart, set quantities and optionally override the price for this sale. Use **Custom item** for a one-off item and add an optional receipt note. **Complete sale** records the sale, deducts stock and opens a printable receipt. Collect payment separately.
+   **Quick entry** accepts typed text or browser dictation, for example `two coffee filters, one canvas bag` or `两个滤杯，一个帆布提袋`. Review the matching items and quantities, then select **Add to sale**. For an unlisted item, select **Use as a custom item** and enter its price in the cart. Dictation needs browser support and microphone permission. If unavailable, type or use system dictation.
 4. Use **Orders** to find receipts by number or customer. Each customer page shows their purchase history. **Overview** shows local-day sales and products with five units or fewer.
 
 Amounts use two decimal places in one store currency. Enter the final selling price for each item. New receipts retain the name and price recorded at checkout. Order timestamps display in UTC.

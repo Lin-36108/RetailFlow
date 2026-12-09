@@ -168,5 +168,20 @@ ZH = {
     "That username is already taken.": "这个用户名已被使用。",
     "Access denied": "没有访问权限",
     "Back to store": "返回店铺",
-    "Enter an item name of up to 120 characters.": "请填写商品名称，最多 120 个字符。"
+    "Enter an item name of up to 120 characters.": "请填写商品名称，最多 120 个字符。",
+    "Quick entry": "快速录入",
+    "Dictate": "语音输入",
+    "For example: two coffee filters, one canvas bag": "例如：两个滤杯，一个帆布提袋",
+    "Add to sale": "加入本次清单",
+    "Use as a custom item": "作为临时商品添加",
+    "Choose a match": "请选择匹配商品",
+    "Matching items…": "正在匹配商品…",
+    "Insufficient stock. Reduce the quantity.": "库存不足，请调整数量。",
+    "Added to the sale.": "已加入本次清单。",
+    "Dictation unavailable. Type here or use system dictation.": "当前浏览器语音不可用，可以直接打字或使用系统听写。",
+    "Voice input uses your browser’s speech service.": "语音由浏览器的语音服务转写。",
+    "Microphone access was denied. You can type here.": "麦克风权限未开启，可以直接打字。",
+    "You can edit the transcript.": "可以修改转写文字。",
+    "Stop dictation": "结束语音",
+    "Listening…": "正在听…"
 }

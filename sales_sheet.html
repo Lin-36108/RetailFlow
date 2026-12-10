@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="{{ 'zh-CN' if preferences().language=='zh' else 'en' }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ tr('Sales sheet') }} · {{ preferences().store_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('stylesheet') }}">
+</head>
+<body class="sheet-page"><main>
+  <div class="actions"><a href="{{ back }}">{{ tr(back_label) }}</a>
+    <button type="button" onclick="window.print()">{{ tr('Print sales sheet') }}</button></div>
+  <article class="paper">
+    <p class="sheet-store">{{ preferences().store_name }}</p><h1>{{ tr('Sales sheet') }}</h1>
+    <table><thead><tr><th scope="col">{{ tr('Product name') }}</th><th scope="col" class="num">{{ tr('Quantity') }}</th></tr></thead>
+    <tbody>{% for line in lines %}<tr><td>{{ line.name }}</td><td class="num">{{ line.qty if line.qty is defined else line.quantity }}</td></tr>{% endfor %}</tbody></table>
+  </article>
+</main>
+{% if request.args.get('print_now')=='1' %}
+<script>
+window.addEventListener('load', () => {
+  const url = new URL(location.href);
+  url.searchParams.delete('print_now');
+  history.replaceState(null, '', url);
+  window.print();
+}, {once:true});
+</script>
+{% endif %}
+</body></html>

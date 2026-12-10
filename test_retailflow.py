@@ -289,6 +289,45 @@ class StoreTest(unittest.TestCase):
         self.assertEqual((r["qty"],r["spec"]),(3,"拿货已核对"))
         self.assertEqual(parse("3M 胶带")[0]["qty"],1)
 
+    def test_print_sales_sheet_before_pricing_then_settle(self):
+        self.add("Tea", price="23.45", stock="5")
+        ticket = self.ticket()
+        cart = [{"name": "Packing", "qty": "2"}, {"id": 1, "qty": "3", "price": ""}]
+        data = dict(ticket=ticket, cart=json.dumps(cart), note="Private order note")
+        response = self.post("/checkout", action="print", **data)
+        self.assertEqual(response.status_code, 200)
+        html = response.get_data(as_text=True)
+        self.assertIn("window.print()", html)
+        self.assertIn('name="viewport"', html)
+        self.assertIn("<td>Packing</td><td class=\"num\">2</td>", html)
+        self.assertIn("<td>Tea</td><td class=\"num\">3</td>", html)
+        for value in ("23.45", "Private order note", "Unit price", "Cart total"):
+            self.assertNotIn(value, html)
+        self.assertEqual(self.result("SELECT count(*) FROM orders"), [(0,)])
+        self.assertEqual(self.result("SELECT stock FROM products"), [(5,)])
+        reprint = self.web.get("/checkout/sales-sheet/" + ticket)
+        self.assertEqual(reprint.status_code, 200)
+        self.assertNotIn(b"history.replaceState", reprint.data)
+        self.assertEqual(self.result("SELECT count(*) FROM picking_lists"), [(1,)])
+        cart[0]["price"] = "1.75"
+        data["cart"] = json.dumps(cart)
+        self.post("/checkout", action="complete", revision="1", **data)
+        receipt_sheet = self.web.get("/checkout/sales-sheet/" + ticket, follow_redirects=True)
+        self.assertIn(b"Sales sheet", receipt_sheet.data)
+        self.assertNotIn(b"23.45", receipt_sheet.data)
+        self.assertEqual(self.result("SELECT count(*) FROM orders"), [(1,)])
+        self.assertEqual(self.result("SELECT stock FROM products"), [(2,)])
+
+    def test_sales_sheet_access(self):
+        self.add()
+        ticket = self.ticket()
+        self.post("/checkout", action="print", ticket=ticket, cart=json.dumps([{"name":"Private item","qty":2}]))
+        self.post("/settings/staff", action="add", username="worker", password="worker-test-password", permissions="checkout")
+        other = self.app.test_client()
+        other.post("/access", data=dict(csrf=hidden(other.get("/access"),"csrf"), username="worker", password="worker-test-password"))
+        self.assertEqual(other.get("/checkout/sales-sheet/"+ticket).status_code, 403)
+        self.assertEqual(other.get("/checkout/sales-sheet/unknown").status_code, 404)
+
     def test_original_database_remains_readable(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             for table in ("checkout_tickets", "sold_names", "app_settings"):

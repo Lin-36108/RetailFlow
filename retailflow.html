@@ -147,7 +147,7 @@
 
 {% elif view=='order' %}
   <div class="heading"><div><h1>{{ tr('Receipt') }} #{{ sale.order_id }}</h1><p class="subline">{{ sale.order_date }} UTC · {{ preferences().store_name }} · {{ sale.customer_name if sale.customer_id is not none else tr('Walk-in') }}</p></div>
-    <div class="actions"><button class="secondary" type="button" onclick="window.print()">{{ tr("Print receipt") }}</button><a class="button" href="{{ url_for('checkout') }}">{{ tr("New sale") }}</a></div>
+    <div class="actions"><a class="button secondary" href="{{ url_for('order', ident=sale.order_id, sheet=1, print_now=1) }}">{{ tr('Print sales sheet') }}</a><button class="secondary" type="button" onclick="window.print()">{{ tr("Print receipt") }}</button><a class="button" href="{{ url_for('checkout') }}">{{ tr("New sale") }}</a></div>
   </div>
   <section class="panel"><div class="table-wrap"><table><thead><tr><th>{{ tr("Product") }}</th><th class="num">{{ tr("Quantity") }}</th><th>{{ tr('Specification / second check') }}</th><th class="num">{{ tr("Unit price") }}</th><th class="num">{{ tr("Amount") }}</th></tr></thead><tbody>
     {% for line in lines %}<tr><td>{{ line.name }}</td><td class="num">{{ line.quantity }}</td><td class="spec-text">{{ line.spec or '—' }}</td><td class="num">{{ line.unit_price|money }}</td><td class="num">{{ (line.unit_price*line.quantity)|money }}</td></tr>{% endfor %}

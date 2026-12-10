@@ -197,5 +197,7 @@ ZH = {
     "Size, color or picking note": "尺寸、颜色或拿货核对记录",
     "Prices pending": "有商品待补价",
     "Add later": "稍后补价",
-    "Possible typo": "疑似错字，可能想找"
+    "Possible typo": "疑似错字，可能想找",
+    "Sales sheet": "销售单",
+    "Print sales sheet": "打印销售单"
 }

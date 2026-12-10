@@ -24,7 +24,7 @@
     <p id="empty-cart" class="empty">{{ tr('Search for a product or add a custom item.') }}</p>
     <div id="sale-lines"></div>
     <label>{{ tr('Order note (optional)') }}<textarea name="note" maxlength="1000" rows="2">{{ note }}</textarea></label>
-    <div class="receipt-total"><span>{{ tr('Cart total') }} <strong id="cart-total" aria-live="polite">0.00</strong></span><div class="actions"><button name="action" value="draft" class="secondary" id="save-draft">{{ tr('Save for second check') }}</button><button id="complete-sale" name="action" value="complete">{{ tr('Complete sale') }}</button></div></div>
+    <div class="receipt-total"><span>{{ tr('Cart total') }} <strong id="cart-total" aria-live="polite">0.00</strong></span><div class="actions"><button name="action" value="draft" class="secondary" id="save-draft">{{ tr('Save for second check') }}</button><button name="action" value="print" class="secondary" id="print-sheet">{{ tr('Print sales sheet') }}</button><button id="complete-sale" name="action" value="complete">{{ tr('Complete sale') }}</button></div></div>
   </form>
 </section>
 <template id="sale-line"><div class="sale-line">
@@ -51,6 +51,7 @@
     document.querySelector('#empty-cart').hidden = lines.length > 0;
     document.querySelector('#complete-sale').disabled = !lines.length;
     document.querySelector('#save-draft').disabled = !lines.length;
+    document.querySelector('#print-sheet').disabled = !lines.length;
     const pending = lines.some(item => !item.id && (item.price === '' || item.price == null));
     const cents = lines.reduce((sum, item) => {
       const price = item.price === '' || item.price == null ? item.base : item.price;
@@ -120,7 +121,7 @@
   search.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
   form.addEventListener('submit', event => {
     sync();
-    if (event.submitter?.value === 'draft') return;
+    if (['draft', 'print'].includes(event.submitter?.value)) return;
     const index = lines.findIndex(item => !item.id && (item.price === '' || item.price == null));
     if (index >= 0) {
       event.preventDefault();

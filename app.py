@@ -47,7 +47,7 @@ def rows(sql, params=()):
 
 
 PERMISSIONS = {"checkout": "Checkout", "products": "Inventory", "customers": "Customers", "orders": "Orders"}
-ROUTE_PERMISSION = {"product": "products", "customer": "customers", "search_items": "checkout", "match_sale_items": "checkout"}
+ROUTE_PERMISSION = {"product": "products", "customer": "customers", "search_items": "checkout", "match_sale_items": "checkout", "draft_sales_sheet": "checkout"}
 
 
 def allowed(feature):
@@ -434,8 +434,11 @@ def create_app(database=None):
                     raise InputError(tr("Review the cart and submit again."))
                 note = field("note", "order note", 1000)
                 revision = whole(revision, "revision", 0)
-                if request.form.get("action") == "draft":
+                action = request.form.get("action")
+                if action in ("draft", "print"):
                     completed = save_picking_list(ticket, revision, chosen, note, lines)
+                    if action == "print":
+                        return redirect(url_for("draft_sales_sheet", ticket=ticket, print_now=1), code=303)
                     if completed:
                         return redirect(url_for("order", ident=completed), code=303)
                     flash(tr("Picking list saved."), "success")
@@ -453,6 +456,19 @@ def create_app(database=None):
                       (int(g.owner), session.get("uid")))
         return page("checkout", customers=people, ticket=ticket, cart=lines, chosen=chosen, note=note,
                     revision=revision, drafts=drafts)
+
+    @app.get("/checkout/sales-sheet/<ticket>")
+    def draft_sales_sheet(ticket):
+        saved = picking_list(ticket)
+        if not saved:
+            receipt = one("SELECT order_id FROM checkout_tickets WHERE ticket=?", (ticket,))
+            if not receipt:
+                abort(404)
+            return redirect(url_for("order", ident=receipt["order_id"], sheet=1,
+                                    print_now=int(request.args.get("print_now") == "1")))
+        lines = json.loads(saved["payload"])["lines"]
+        return render_template("sales_sheet.html", lines=lines, back=url_for("checkout", draft=ticket),
+                               back_label="Review picking list")
 
     @app.post("/checkout/match")
     def match_sale_items():
@@ -494,6 +510,9 @@ def create_app(database=None):
                         WHERE i.order_id=? UNION ALL
                         SELECT quantity,unit_price,name,after_item,item_id FROM custom_order_items WHERE order_id=?
                         ORDER BY anchor,seq""", (ident,ident))
+        if request.args.get("sheet") == "1":
+            return render_template("sales_sheet.html", lines=lines, back=url_for("order", ident=ident),
+                                   back_label="Receipt")
         specs = {(r["kind"], r["line_id"]): r["spec"] for r in
                  rows("SELECT kind,line_id,spec FROM receipt_specs WHERE order_id=?", (ident,))}
         lines = [dict(r, spec=specs.get(("custom", r["seq"]) if r["seq"] else ("catalog", r["anchor"]), ""))
